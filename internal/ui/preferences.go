@@ -25,6 +25,12 @@ type PreferencesDialog struct {
 	ExitNodeSelectionRow         *adw.ComboRow
 	TaildropAutoSaveRow          *adw.SwitchRow
 	TaildropAutoSaveFolderButton *gtk.Button
+	TerminalFontRow              *adw.ActionRow
+	TerminalFontButton           *gtk.Button
+	TerminalColorSchemeRow       *adw.ComboRow
+	SFTPMountDirRow              *adw.ActionRow
+	SFTPMountDirClearButton      *gtk.Button
+	SFTPMountDirButton           *gtk.Button
 }
 
 func NewPreferencesDialog() *PreferencesDialog {

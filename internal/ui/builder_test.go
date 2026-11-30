@@ -5,6 +5,7 @@ import (
 
 	"codeberg.org/puregotk/puregotk/v4/adw"
 	"codeberg.org/puregotk/puregotk/v4/gio"
+	"deedles.dev/trayscale/internal/ghosttyvt"
 	"deedles.dev/trayscale/internal/tsutil"
 	"tailscale.com/ipn"
 	"tailscale.com/tailcfg"
@@ -54,5 +55,40 @@ func TestTemplates(t *testing.T) {
 	})
 	t.Run("PreferencesDialog", func(t *testing.T) {
 		build(t, func() { NewPreferencesDialog().Widget().Unref() })
+	})
+	t.Run("TerminalWindow", func(t *testing.T) {
+		app := &App{app: adw.NewApplication("dev.deedles.Trayscale.test.termwin", gio.GApplicationNonUniqueValue)}
+		defer app.app.Unref()
+		build(t, func() {
+			win := NewTerminalWindow(app)
+			win.Window.Destroy()
+			win.Widget().Unref()
+		})
+	})
+	t.Run("TerminalTab", func(t *testing.T) {
+		if !ghosttyvt.Available() {
+			t.Skip("libghostty-vt not available")
+		}
+		peer := layoutPeer(t, "peer", "peer", true, false, false)
+		build(t, func() {
+			tab, err := NewTerminalTab(&App{}, nil, peer, "user", "xterm-256color")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tab.Widget().Unref()
+		})
+	})
+	t.Run("TerminalWidget", func(t *testing.T) {
+		if !ghosttyvt.Available() {
+			t.Skip("libghostty-vt not available")
+		}
+		build(t, func() {
+			w, err := NewTerminalWidget("Monospace 11", "system", "xterm-256color")
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.Feed([]byte("\x1b[31mhello\x1b[0m\r\n"))
+			w.Widget().Unref()
+		})
 	})
 }

@@ -38,8 +38,26 @@ func (b *Base) Widget() *gtk.Widget { return gtk.WidgetNewFromInternalPtr(b.ptr)
 // while template children are still alive.
 type Disposer interface{ Dispose() }
 
-// WidgetSpec describes one widget subclass. Template is a full .ui
-// document whose <template class> must equal Name.
+// Snapshotter is optional. Snapshot runs from the widget class
+// snapshot vfunc.
+type Snapshotter interface {
+	Snapshot(*gtk.Snapshot)
+}
+
+// SizeAllocator is optional. SizeAllocate runs from the widget class
+// size_allocate vfunc after chaining up to the parent class.
+type SizeAllocator interface {
+	SizeAllocate(width, height, baseline int32)
+}
+
+// Measurer is optional. Measure runs from the widget class measure
+// vfunc.
+type Measurer interface {
+	Measure(orientation gtk.Orientation, forSize int32) (min, nat int32)
+}
+
+// WidgetSpec describes one widget subclass. If non-empty, Template is
+// a full .ui document whose <template class> must equal Name.
 type WidgetSpec struct {
 	Name     string
 	Parent   func() types.GType
@@ -84,17 +102,19 @@ func Widget[T any, P interface {
 }](spec WidgetSpec) *Class[T] {
 	c := &Class[T]{spec: spec, instances: map[uintptr]*instance[T]{}}
 	rt := reflect.TypeFor[T]()
-	for i := range rt.NumField() {
-		f := rt.Field(i)
-		name := cmp.Or(f.Tag.Get("gtk"), f.Name)
-		if !f.IsExported() || name == "-" || f.Type.Kind() != reflect.Pointer {
-			continue
+	if spec.Template != "" {
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			name := cmp.Or(f.Tag.Get("gtk"), f.Name)
+			if !f.IsExported() || name == "-" || f.Type.Kind() != reflect.Pointer {
+				continue
+			}
+			gtype, ok := typeName(f.Type.Elem())
+			if !ok {
+				continue
+			}
+			c.children = append(c.children, child{field: i, name: name, gtype: gtype})
 		}
-		gtype, ok := typeName(f.Type.Elem())
-		if !ok {
-			continue
-		}
-		c.children = append(c.children, child{field: i, name: name, gtype: gtype})
 	}
 	if _, dup := classes.LoadOrStore(rt, c); dup {
 		panic(fmt.Sprintf("gobj: %v declared twice", rt))
@@ -124,15 +144,56 @@ func (c *Class[T]) GType() types.GType {
 
 func (c *Class[T]) register() {
 	var classInit gobject.ClassInitFunc = func(tc *gobject.TypeClass, _ uintptr) {
-		c.parent = (*gobject.ObjectClass)(unsafe.Pointer(tc.PeekParent()))
+		parent := tc.PeekParent()
+		c.parent = (*gobject.ObjectClass)(unsafe.Pointer(parent))
 		wc := (*gtk.WidgetClass)(unsafe.Pointer(tc))
-		// SetTemplate doesn't take our reference: GTK keeps a precompiled
-		// copy, so the bytes must be dropped here.
-		tmpl := glib.NewBytes([]byte(c.spec.Template), uint(len(c.spec.Template)))
-		wc.SetTemplate(tmpl)
-		tmpl.Unref()
-		for _, ch := range c.children {
-			wc.BindTemplateChildFull(ch.name, false, 0)
+		if c.spec.Template != "" {
+			// SetTemplate doesn't take our reference: GTK keeps a precompiled
+			// copy, so the bytes must be dropped here.
+			tmpl := glib.NewBytes([]byte(c.spec.Template), uint(len(c.spec.Template)))
+			wc.SetTemplate(tmpl)
+			tmpl.Unref()
+			for _, ch := range c.children {
+				wc.BindTemplateChildFull(ch.name, false, 0)
+			}
+		}
+		if _, ok := any((*T)(nil)).(Snapshotter); ok {
+			wc.OverrideSnapshot(func(w *gtk.Widget, snap *gtk.Snapshot) {
+				if v, ok := c.lookup(w.GoPointer()); ok {
+					any(v).(Snapshotter).Snapshot(snap)
+				}
+			})
+		}
+		if _, ok := any((*T)(nil)).(SizeAllocator); ok {
+			parentSizeAllocate := (*gtk.WidgetClass)(unsafe.Pointer(parent)).GetSizeAllocate()
+			wc.OverrideSizeAllocate(func(w *gtk.Widget, width, height, baseline int32) {
+				if parentSizeAllocate != nil {
+					parentSizeAllocate(w, width, height, baseline)
+				}
+				if v, ok := c.lookup(w.GoPointer()); ok {
+					any(v).(SizeAllocator).SizeAllocate(width, height, baseline)
+				}
+			})
+		}
+		if _, ok := any((*T)(nil)).(Measurer); ok {
+			wc.OverrideMeasure(func(w *gtk.Widget, orientation gtk.Orientation, forSize int32, minimum, natural, minimumBaseline, naturalBaseline *int32) {
+				var minVal, natVal int32
+				if v, ok := c.lookup(w.GoPointer()); ok {
+					minVal, natVal = any(v).(Measurer).Measure(orientation, forSize)
+				}
+				if minimum != nil {
+					*minimum = minVal
+				}
+				if natural != nil {
+					*natural = natVal
+				}
+				if minimumBaseline != nil {
+					*minimumBaseline = -1
+				}
+				if naturalBaseline != nil {
+					*naturalBaseline = -1
+				}
+			})
 		}
 		oc := (*gobject.ObjectClass)(unsafe.Pointer(tc))
 		oc.OverrideDispose(c.dispose)
@@ -151,31 +212,35 @@ func (c *Class[T]) register() {
 
 func (c *Class[T]) init(p uintptr) {
 	w := gtk.WidgetNewFromInternalPtr(p)
-	w.InitTemplate()
+	if c.spec.Template != "" {
+		w.InitTemplate()
+	}
 
 	v := new(T)
 	any(v).(interface{ base() *Base }).base().ptr = p
-	rv := reflect.ValueOf(v).Elem()
-	for _, ch := range c.children {
-		obj := w.GetTemplateChild(c.gtype, ch.name)
-		if obj == nil {
-			panic(fmt.Sprintf("gobj: %s template has no child %q", c.spec.Name, ch.name))
-		}
-		if !c.checked {
-			want := gobject.TypeFromName(ch.gtype)
-			if want == 0 || !gutil.IsA(obj, want) {
-				panic(fmt.Sprintf("gobj: %s child %q is a %s, want %s", c.spec.Name, ch.name, gutil.TypeName(obj), ch.gtype))
+	if c.spec.Template != "" {
+		rv := reflect.ValueOf(v).Elem()
+		for _, ch := range c.children {
+			obj := w.GetTemplateChild(c.gtype, ch.name)
+			if obj == nil {
+				panic(fmt.Sprintf("gobj: %s template has no child %q", c.spec.Name, ch.name))
 			}
+			if !c.checked {
+				want := gobject.TypeFromName(ch.gtype)
+				if want == 0 || !gutil.IsA(obj, want) {
+					panic(fmt.Sprintf("gobj: %s child %q is a %s, want %s", c.spec.Name, ch.name, gutil.TypeName(obj), ch.gtype))
+				}
+			}
+			fv := rv.Field(ch.field)
+			nv := reflect.New(fv.Type().Elem())
+			nv.Interface().(gobject.Ptr).SetGoPointer(obj.GoPointer())
+			fv.Set(nv)
+			// puregotk refs the transfer-none result. The template keeps
+			// the child alive until dispose, so the field borrows it.
+			obj.Unref()
 		}
-		fv := rv.Field(ch.field)
-		nv := reflect.New(fv.Type().Elem())
-		nv.Interface().(gobject.Ptr).SetGoPointer(obj.GoPointer())
-		fv.Set(nv)
-		// puregotk refs the transfer-none result. The template keeps
-		// the child alive until dispose, so the field borrows it.
-		obj.Unref()
+		c.checked = true
 	}
-	c.checked = true
 
 	c.mu.Lock()
 	c.instances[p] = &instance[T]{v: v}

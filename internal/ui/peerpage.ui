@@ -25,6 +25,59 @@
                   </object>
                 </child>
                 <child>
+                  <object class="AdwPreferencesGroup" id="SSHGroup">
+                    <property name="title" translatable="yes">Tailscale SSH</property>
+                    <property name="visible">False</property>
+                    <child>
+                      <object class="AdwActionRow" id="SSHTerminalRow">
+                        <property name="activatable">True</property>
+                        <property name="title" translatable="yes">Open SSH Terminal</property>
+                        <child type="prefix">
+                          <object class="GtkImage">
+                            <property name="icon-name">utilities-terminal-symbolic</property>
+                          </object>
+                        </child>
+                        <child type="suffix">
+                          <object class="GtkImage">
+                            <property name="icon-name">go-next-symbolic</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="SFTPMountRow">
+                        <property name="title" translatable="yes">Mount Filesystem (SFTP)</property>
+                        <child type="prefix">
+                          <object class="GtkImage">
+                            <property name="icon-name">folder-remote-symbolic</property>
+                          </object>
+                        </child>
+                        <child type="suffix">
+                          <object class="AdwSpinner" id="SFTPSpinner">
+                            <property name="valign">center</property>
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                        <child type="suffix">
+                          <object class="GtkButton" id="SFTPOpenButton">
+                            <property name="has-frame">False</property>
+                            <property name="icon-name">folder-open-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Open Folder</property>
+                            <property name="valign">center</property>
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                        <child type="suffix">
+                          <object class="GtkButton" id="SFTPMountButton">
+                            <property name="label" translatable="yes">Mount</property>
+                            <property name="valign">center</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
                   <object class="AdwPreferencesGroup" id="MiscGroup">
                     <property name="title" translatable="yes">Misc.</property>
                     <child>

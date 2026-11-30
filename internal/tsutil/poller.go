@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/netip"
 	"os/user"
+	"slices"
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
@@ -171,9 +172,10 @@ func nodeViewFromPeerStatus(ps *ipnstate.PeerStatus, magicDNSSuffix string) tail
 	}
 
 	hi := &tailcfg.Hostinfo{
-		Hostname:   ps.HostName,
-		OS:         ps.OS,
-		ShareeNode: ps.ShareeNode,
+		Hostname:     ps.HostName,
+		OS:           ps.OS,
+		ShareeNode:   ps.ShareeNode,
+		SSH_HostKeys: slices.Clone(ps.SSH_HostKeys),
 	}
 	if ps.Location != nil {
 		loc := *ps.Location

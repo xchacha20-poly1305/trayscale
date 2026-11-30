@@ -13,6 +13,7 @@ import (
 	"codeberg.org/puregotk/puregotk/v4/glib"
 	"codeberg.org/puregotk/puregotk/v4/gobject"
 	"codeberg.org/puregotk/puregotk/v4/gtk"
+	"deedles.dev/trayscale/internal/ghosttyvt"
 	"deedles.dev/trayscale/internal/gutil"
 	"deedles.dev/trayscale/internal/listmodels"
 	"deedles.dev/trayscale/internal/tsutil"
@@ -225,6 +226,7 @@ func TestDialogLeaks(t *testing.T) {
 	requireGTK(t)
 
 	a := &App{}
+	peer := layoutPeer(t, "sshpeer", "sshpeer", true, false, false)
 	shows := []func(){
 		func() { Confirmation{Heading: "h", Accept: "y", Reject: "n"}.Show(a, func(bool) {}) },
 		func() { Prompt{Heading: "h"}.Show(a, "v", func(string, string) {}) },
@@ -232,6 +234,7 @@ func TestDialogLeaks(t *testing.T) {
 		func() {
 			Select[int]{Heading: "h", Options: []SelectOption[int]{{Title: "a"}, {Title: "b", Value: 1}}}.Show(a, func([]SelectOption[int]) {})
 		},
+		func() { a.promptSSHConnect(peer, func(string, string) {}) },
 	}
 
 	var finalized int
@@ -256,6 +259,84 @@ func TestDialogLeaks(t *testing.T) {
 		cycle()
 	}
 	checkLeaks(t, before, gutil.FreeCallbackSlots(), n, finalized, (warmup+n)*len(shows))
+}
+
+// TestTerminalWidgetLeaks creates, feeds, resizes, updates theme/font,
+// and destroys TerminalWidgets repeatedly, checking for zero GObject or
+// callback slot leaks.
+func TestTerminalWidgetLeaks(t *testing.T) {
+	requireGTK(t)
+	if !ghosttyvt.Available() {
+		t.Skip("libghostty-vt not available")
+	}
+
+	var finalized int
+	cycle := func() {
+		w, err := NewTerminalWidget("Monospace 11", "system", "xterm-256color")
+		if err != nil {
+			t.Fatal(err)
+		}
+		track(&finalized, w.Widget(), w.vadj, w.imContext, w.menuActions, w.copyAction, w.contextMenu)
+		w.SizeAllocate(800, 480, -1)
+		w.Feed([]byte("\x1b]2;test-title\x07\x1b[1;3;4;9;38;2;255;128;0mhello\x1b[0m 世界\r\n"))
+		_ = w.term.SelectAll()
+		snap := gtk.NewSnapshot()
+		w.Snapshot(snap)
+		if node := snap.FreeToNode(); node != nil {
+			node.Unref()
+		}
+		w.SetColorScheme("nord")
+		w.SetFont("Monospace 12")
+		w.Widget().Unref()
+	}
+
+	const warmup, n, objs = 5, 100, 6
+	for range warmup {
+		cycle()
+	}
+	before := gutil.FreeCallbackSlots()
+	for range n {
+		cycle()
+	}
+	checkLeaks(t, before, gutil.FreeCallbackSlots(), n, finalized, (warmup+n)*objs)
+}
+
+// TestTerminalWindowLeaks opens TerminalWindows with TerminalTabs,
+// feeds VT data, closes them, and checks for zero GObject or callback leaks.
+func TestTerminalWindowLeaks(t *testing.T) {
+	requireGTK(t)
+	if !ghosttyvt.Available() {
+		t.Skip("libghostty-vt not available")
+	}
+
+	app := &App{}
+	peer := layoutPeer(t, "sshpeer", "sshpeer", true, false, false)
+
+	var finalized int
+	cycle := func() {
+		win := NewTerminalWindow(app)
+		tab, err := NewTerminalTab(app, win, peer, "alice", "xterm-256color")
+		if err != nil {
+			t.Fatal(err)
+		}
+		track(&finalized, win.Window, win.TabView, tab.Widget(), tab.term.Widget())
+		page := win.TabView.Append(tab.Widget())
+		tab.Widget().Unref()
+		page.Unref()
+		tab.term.Feed([]byte("hello\r\n"))
+		win.Window.Destroy()
+		win.Widget().Unref()
+	}
+
+	const warmup, n, objs = 3, 40, 4
+	for range warmup {
+		cycle()
+	}
+	before := gutil.FreeCallbackSlots()
+	for range n {
+		cycle()
+	}
+	checkLeaks(t, before, gutil.FreeCallbackSlots(), n, finalized, (warmup+n)*objs)
 }
 
 // findDialog returns the one open AdwDialog, owned by the caller.

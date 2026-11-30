@@ -62,6 +62,20 @@ func TestIsShareeNode(t *testing.T) {
 	require.True(t, IsShareeNode(n.View()))
 }
 
+func TestApplyInitialStatusPreservesSSHHostKeys(t *testing.T) {
+	id := tailcfg.StableNodeID("ssh-peer")
+	ps := testPeerStatus(id, 1, true, time.Time{})
+	ps.SSH_HostKeys = []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey"}
+
+	var s IPNStatus
+	s.applyInitialStatus(testStatus(ps))
+
+	peer, ok := s.Peers[id]
+	require.True(t, ok)
+	require.True(t, peer.Hostinfo().TailscaleSSHEnabled())
+	require.Equal(t, ps.SSH_HostKeys, peer.Hostinfo().SSH_HostKeys().AsSlice())
+}
+
 func TestApplyInitialStatusClearsPeersWhenEmpty(t *testing.T) {
 	id := tailcfg.StableNodeID("n1")
 	var s IPNStatus

@@ -7,8 +7,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"codeberg.org/puregotk/puregotk/v4/adw"
+	"codeberg.org/puregotk/puregotk/v4/gdk"
+	"codeberg.org/puregotk/puregotk/v4/gobject"
+	"codeberg.org/puregotk/puregotk/v4/graphene"
 	"codeberg.org/puregotk/puregotk/v4/gtk"
 	"deedles.dev/trayscale/internal/gutil"
 )
@@ -176,5 +180,124 @@ func TestNewOwnsWindow(t *testing.T) {
 	w.Widget().Unref()
 	if finalized != 1 {
 		t.Fatalf("window finalized %d times after the last unref, want 1", finalized)
+	}
+}
+
+type testCanvas struct {
+	Base
+	// Exported puregotk pointer field on a non-template widget must not
+	// be treated as a template child.
+	Adjustment *gtk.Adjustment
+
+	allocated [3]int32
+	snapCalls int
+	disposed  *int
+}
+
+func (c *testCanvas) Measure(orientation gtk.Orientation, forSize int32) (min, nat int32) {
+	if orientation == gtk.OrientationHorizontalValue {
+		return 100, 200
+	}
+	return 50, 120
+}
+
+func (c *testCanvas) SizeAllocate(width, height, baseline int32) {
+	c.allocated = [3]int32{width, height, baseline}
+}
+
+func (c *testCanvas) Snapshot(snap *gtk.Snapshot) {
+	c.snapCalls++
+	var rect graphene.Rect
+	rect.Init(0, 0, float32(c.allocated[0]), float32(c.allocated[1]))
+	snap.AppendColor(&gdk.RGBA{Red: 1, Alpha: 1}, &rect)
+}
+
+func (c *testCanvas) Dispose() {
+	if c.disposed != nil {
+		*c.disposed++
+	}
+}
+
+var testCanvasClass = Widget[testCanvas](WidgetSpec{
+	Name:   "GobjTestCanvas",
+	Parent: gtk.WidgetGLibType,
+})
+
+func TestCustomWidgetWithoutTemplate(t *testing.T) {
+	requireGTK(t)
+
+	c := testCanvasClass.New()
+	if c.Widget().IsFloating() {
+		t.Fatal("New returned a floating instance")
+	}
+	if got, ok := Lookup[testCanvas](c); !ok || got != c {
+		t.Fatalf("Lookup = %p, %v; want %p", got, ok, c)
+	}
+
+	var minW, natW, minBase, natBase int32
+	c.Widget().Measure(gtk.OrientationHorizontalValue, -1, &minW, &natW, &minBase, &natBase)
+	if minW != 100 || natW != 200 || minBase != -1 || natBase != -1 {
+		t.Fatalf("horizontal Measure = (%d, %d, %d, %d), want (100, 200, -1, -1)", minW, natW, minBase, natBase)
+	}
+
+	var minH, natH int32
+	c.Widget().Measure(gtk.OrientationVerticalValue, 200, &minH, &natH, &minBase, &natBase)
+	if minH != 50 || natH != 120 || minBase != -1 || natBase != -1 {
+		t.Fatalf("vertical Measure = (%d, %d, %d, %d), want (50, 120, -1, -1)", minH, natH, minBase, natBase)
+	}
+
+	box := gtk.NewBox(gtk.OrientationHorizontalValue, 0)
+	c.Widget().SetHexpand(true)
+	box.Append(c.Widget())
+	box.Allocate(320, 240, -1, nil)
+	if c.allocated != [3]int32{320, 240, -1} {
+		box.Remove(c.Widget())
+		box.Unref()
+		c.Widget().Unref()
+		t.Fatalf("SizeAllocate got %v, want [320 240 -1]", c.allocated)
+	}
+
+	tc := gobject.TypeClassRef(testCanvasClass.GType())
+	wc := (*gtk.WidgetClass)(unsafe.Pointer(tc))
+	snap := gtk.NewSnapshot()
+	wc.GetSnapshot()(c.Widget(), snap)
+	snap.Unref()
+	tc.Unref()
+	if c.snapCalls != 1 {
+		box.Remove(c.Widget())
+		box.Unref()
+		c.Widget().Unref()
+		t.Fatalf("Snapshot called %d times, want 1", c.snapCalls)
+	}
+
+	box.Remove(c.Widget())
+	box.Unref()
+	c.Widget().Unref()
+	if live := testCanvasClass.live(); live != 0 {
+		t.Fatalf("%d instances still live after unref", live)
+	}
+}
+
+func TestCustomWidgetFinalizeFreesState(t *testing.T) {
+	requireGTK(t)
+
+	const n = 1000
+	warm := testCanvasClass.New()
+	warm.Widget().Unref()
+	before := gutil.FreeCallbackSlots()
+	disposed := 0
+	for range n {
+		c := testCanvasClass.New()
+		c.disposed = &disposed
+		c.Widget().Unref()
+	}
+	if after := gutil.FreeCallbackSlots(); after != before {
+		t.Errorf("free callback slots %d -> %d over %d instances", before, after, n)
+	}
+	if disposed != n {
+		t.Errorf("Dispose ran %d times, want %d", disposed, n)
+	}
+	if live := testCanvasClass.live(); live != 0 {
+		t.Errorf("%d instances still in the Go map after finalize", live)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"codeberg.org/puregotk/puregotk/v4/gobject"
 	"codeberg.org/puregotk/puregotk/v4/gobject/types"
 	"codeberg.org/puregotk/puregotk/v4/gtk"
+	"deedles.dev/trayscale/internal/ghosttyvt"
 	"deedles.dev/trayscale/internal/gobj"
 	"deedles.dev/trayscale/internal/gutil"
 	"deedles.dev/trayscale/internal/listmodels"
@@ -45,6 +46,12 @@ type PeerPage struct {
 
 	Page                  *adw.StatusPage
 	IPList                *gtk.ListBox
+	SSHGroup              *adw.PreferencesGroup
+	SSHTerminalRow        *adw.ActionRow
+	SFTPMountRow          *adw.ActionRow
+	SFTPSpinner           *adw.Spinner
+	SFTPOpenButton        *gtk.Button
+	SFTPMountButton       *gtk.Button
 	AdvertisedRoutesGroup *adw.PreferencesGroup
 	AdvertisedRoutesList  *gtk.ListBox
 	MiscGroup             *adw.PreferencesGroup
@@ -63,7 +70,9 @@ type PeerPage struct {
 	TxBytes               *gtk.Label
 	DropTarget            *gtk.DropTarget
 
-	sendFileAction *gio.SimpleAction
+	sendFileAction  *gio.SimpleAction
+	sshAction       *gio.SimpleAction
+	sftpMountAction *gio.SimpleAction
 
 	addrModel  *gobj.List[netip.Addr]
 	routeModel *gobj.List[netip.Prefix]
@@ -117,6 +126,28 @@ func (page *PeerPage) init(a *App, status *tsutil.IPNStatus, peer tailcfg.NodeVi
 				a.goPushFile(page.peer.StableID(), obj)
 			}
 		}))
+	})
+
+	page.sshAction = gio.NewSimpleAction("ssh", nil)
+	page.sshAction.Ref()
+	addPageAction(page.actions, page.sshAction, func(*glib.Variant) {
+		a.connectSSH(page.peer)
+	})
+
+	page.sftpMountAction = gio.NewSimpleAction("sftpMount", nil)
+	page.sftpMountAction.Ref()
+	addPageAction(page.actions, page.sftpMountAction, func(*glib.Variant) {
+		a.toggleSFTPMount(page.peer)
+	})
+
+	gutil.Connect(page.SSHTerminalRow, page.SSHTerminalRow.ConnectActivated, func(adw.ActionRow) {
+		a.connectSSH(page.peer)
+	})
+	gutil.Connect(page.SFTPMountButton, page.SFTPMountButton.ConnectClicked, func(gtk.Button) {
+		a.toggleSFTPMount(page.peer)
+	})
+	gutil.Connect(page.SFTPOpenButton, page.SFTPOpenButton.ConnectClicked, func(gtk.Button) {
+		a.openSFTPMount(page.peer)
 	})
 
 	page.DropTarget.Ref() // AddController takes over a reference; the template keeps its own.
@@ -185,6 +216,8 @@ func (page *PeerPage) Dispose() {
 	page.addrModel.Unref()
 	page.routeModel.Unref()
 	page.sendFileAction.Unref()
+	page.sshAction.Unref()
+	page.sftpMountAction.Unref()
 	page.actions.Unref()
 }
 
@@ -261,8 +294,63 @@ func (page *PeerPage) updateIPN(status *tsutil.IPNStatus) bool {
 
 	page.addrModel.Set(slices.Collect(xiter.Map(xiter.V2(page.peer.Addresses().All()), netip.Prefix.Addr)))
 	page.routeModel.Set(slices.Collect(routes))
+	page.updateSSH()
 
 	return true
+}
+
+func (page *PeerPage) updateSSH() {
+	if !page.peer.Valid() {
+		page.SSHGroup.SetVisible(false)
+		page.sshAction.SetEnabled(false)
+		page.sftpMountAction.SetEnabled(false)
+		return
+	}
+
+	sshEnabled := page.peer.Hostinfo().TailscaleSSHEnabled()
+	page.SSHGroup.SetVisible(sshEnabled)
+	online := page.peer.Online().Get()
+
+	if !ghosttyvt.Available() {
+		page.SSHTerminalRow.SetSensitive(false)
+		page.SSHTerminalRow.SetSubtitle(locale.Get("libghostty-vt.so not installed"))
+		page.sshAction.SetEnabled(false)
+	} else {
+		page.SSHTerminalRow.SetSensitive(online)
+		page.SSHTerminalRow.SetSubtitle("")
+		page.sshAction.SetEnabled(sshEnabled && online)
+	}
+
+	var busy, mounted bool
+	var mountPoint string
+	if page.app != nil {
+		id := page.peer.StableID()
+		busy = page.app.isSFTPBusy(id)
+		if info, ok := page.app.sftpMountInfo(id); ok {
+			mounted = true
+			mountPoint = info.MountPoint
+		}
+	}
+
+	page.SFTPSpinner.SetVisible(busy)
+	page.SFTPOpenButton.SetVisible(mounted && !busy)
+	page.SFTPMountButton.SetSensitive(!busy && (online || mounted))
+	page.sftpMountAction.SetEnabled(sshEnabled && !busy && (online || mounted))
+
+	if busy {
+		page.SFTPMountButton.SetLabel(locale.Get("Working..."))
+		if mounted {
+			page.SFTPMountRow.SetSubtitle(locale.Get("Unmounting..."))
+		} else {
+			page.SFTPMountRow.SetSubtitle(locale.Get("Mounting..."))
+		}
+	} else if mounted {
+		page.SFTPMountButton.SetLabel(locale.Get("Unmount"))
+		page.SFTPMountRow.SetSubtitle(locale.Get("Mounted at %v", mountPoint))
+	} else {
+		page.SFTPMountButton.SetLabel(locale.Get("Mount"))
+		page.SFTPMountRow.SetSubtitle("")
+	}
 }
 
 func (page *PeerPage) updateEngine(status *tsutil.EngineStatus) {

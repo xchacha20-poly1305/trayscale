@@ -58,5 +58,15 @@
         <attribute name="target">dir</attribute>
       </item>
     </section>
+    <section>
+      <item>
+        <attribute name="action">peer.ssh</attribute>
+        <attribute name="label" translatable="yes">Open SSH _Terminal</attribute>
+      </item>
+      <item>
+        <attribute name="action">peer.sftpMount</attribute>
+        <attribute name="label" translatable="yes">_Mount / Unmount SFTP</attribute>
+      </item>
+    </section>
   </menu>
 </interface>

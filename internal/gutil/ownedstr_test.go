@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"codeberg.org/puregotk/puregotk/v4/gio"
+	"codeberg.org/puregotk/puregotk/v4/gtk"
 	"deedles.dev/trayscale/internal/gutil"
 )
 
@@ -35,5 +36,23 @@ func TestFileStringsNoLeak(t *testing.T) {
 	for range 1000 {
 		gutil.FilePath(file)
 		gutil.FileBasename(file)
+	}
+}
+
+func TestEventControllerCurrentEvent(t *testing.T) {
+	if got := gutil.EventControllerCurrentEvent(nil); got != nil {
+		t.Fatalf("EventControllerCurrentEvent(nil) = %v, want nil", got)
+	}
+	if got := gutil.EventControllerCurrentEvent(&gtk.EventController{}); got != nil {
+		t.Fatalf("EventControllerCurrentEvent(zero) = %v, want nil", got)
+	}
+	if !gtk.InitCheck() {
+		t.Skip("no display")
+	}
+
+	ctrl := gtk.NewEventControllerKey()
+	defer ctrl.Unref()
+	if got := gutil.EventControllerCurrentEvent(&ctrl.EventController); got != nil {
+		t.Fatalf("EventControllerCurrentEvent(idle) = %v, want nil", got)
 	}
 }

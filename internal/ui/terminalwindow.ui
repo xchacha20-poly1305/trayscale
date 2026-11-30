@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<interface domain="trayscale">
+  <!-- interface-name terminalwindow.ui -->
+  <requires lib="gtk" version="4.18"/>
+  <requires lib="libadwaita" version="1.6"/>
+  <template class="TrayscaleTerminalWindow" parent="AdwWindow">
+    <property name="default-height">600</property>
+    <property name="default-width">900</property>
+    <property name="height-request">320</property>
+    <property name="title" translatable="yes">SSH Terminal</property>
+    <property name="width-request">400</property>
+    <property name="content">
+      <object class="AdwToastOverlay" id="ToastOverlay">
+        <child>
+          <object class="AdwToolbarView">
+            <child type="top">
+              <object class="AdwHeaderBar">
+                <child type="start">
+                  <object class="GtkButton" id="NewTabButton">
+                    <property name="icon-name">tab-new-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">New Tab</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child type="top">
+              <object class="AdwTabBar" id="TabBar">
+                <property name="view">TabView</property>
+              </object>
+            </child>
+            <property name="content">
+              <object class="AdwTabView" id="TabView"/>
+            </property>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>

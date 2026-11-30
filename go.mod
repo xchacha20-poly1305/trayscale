@@ -7,10 +7,13 @@ require (
 	codeberg.org/puregotk/puregotk v0.0.0-20261003054014-d92056b0aa41
 	deedles.dev/tray v0.2.1
 	deedles.dev/xiter v0.2.1
+	github.com/hanwen/go-fuse/v3 v3.0.0-rc1
 	github.com/inhies/go-bytesize v0.0.0-20220417184213-4913239db9cf
 	github.com/klauspost/compress v1.20.5
 	github.com/leonelquinteros/gotext v1.8.0
+	github.com/pkg/sftp v1.13.13
 	github.com/stretchr/testify v1.12.1
+	golang.org/x/crypto v0.59.0
 	tailscale.com v1.106.0
 )
 
@@ -160,6 +163,7 @@ require (
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51 // indirect
 	github.com/kisielk/errcheck v1.30.0 // indirect
 	github.com/kkHAIKE/contextcheck v1.1.6 // indirect
+	github.com/kr/fs v0.1.0 // indirect
 	github.com/kulti/thelper v0.7.1 // indirect
 	github.com/kunwardeep/paralleltest v1.0.16 // indirect
 	github.com/ldez/exptostd v0.4.5 // indirect
@@ -264,7 +268,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
 	golang.org/x/exp/typeparams v0.0.0-20261124000051-d6646c509b6d // indirect
 	golang.org/x/image v0.48.0 // indirect

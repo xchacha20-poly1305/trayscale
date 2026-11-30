@@ -49,6 +49,49 @@
 				and keep tracking it.
 			</description>
 		</key>
+		<key name="terminal-font" type="s">
+			<default>'Monospace 11'</default>
+			<summary>SSH terminal font</summary>
+			<description>
+				Pango font description string used for the SSH terminal emulator.
+			</description>
+		</key>
+		<key name="terminal-color-scheme" type="s">
+			<choices>
+				<choice value="system"/>
+				<choice value="adwaita-dark"/>
+				<choice value="adwaita-light"/>
+				<choice value="solarized-dark"/>
+				<choice value="nord"/>
+			</choices>
+			<default>'system'</default>
+			<summary>SSH terminal color scheme</summary>
+			<description>
+				Color palette used by the SSH terminal emulator.
+			</description>
+		</key>
+		<key name="terminal-term" type="s">
+			<default>'xterm-256color'</default>
+			<summary>SSH terminal TERM value</summary>
+			<description>
+				Value of the TERM environment variable requested when starting an SSH shell session.
+			</description>
+		</key>
+		<key name="sftp-mount-dir" type="s">
+			<default>''</default>
+			<summary>Directory for SFTP FUSE mounts</summary>
+			<description>
+				Parent directory where peer SFTP filesystems are mounted.
+				Empty uses the default runtime directory.
+			</description>
+		</key>
+		<key name="ssh-peer-users" type="a{ss}">
+			<default>{}</default>
+			<summary>Saved SSH usernames per peer</summary>
+			<description>
+				Maps peer StableNodeID to the last confirmed SSH username.
+			</description>
+		</key>
 	</schema>
 </schemalist>
 

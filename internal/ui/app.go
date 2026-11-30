@@ -22,6 +22,8 @@ import (
 	"deedles.dev/trayscale/internal/gutil"
 	"deedles.dev/trayscale/internal/locale"
 	"deedles.dev/trayscale/internal/metadata"
+	"deedles.dev/trayscale/internal/sftpmount"
+	"deedles.dev/trayscale/internal/tailssh"
 	"deedles.dev/trayscale/internal/tray"
 	"deedles.dev/trayscale/internal/tsutil"
 	"github.com/inhies/go-bytesize"
@@ -43,9 +45,19 @@ type App struct {
 
 	app           *adw.Application
 	win           *MainWindow
+	termWin       *TerminalWindow
 	settings      *gio.Settings
 	tray          *tray.Tray
 	activeProfile ipn.ProfileID
+
+	sftpMgr       *sftpmount.Manager
+	sftpMu        sync.Mutex
+	sftpBusyPeers map[tailcfg.StableNodeID]bool
+	sftpClients   map[tailcfg.StableNodeID]*tailssh.Client
+	sshUsersMu    sync.Mutex
+	sshUsers      map[tailcfg.StableNodeID]string
+	sshTermMu     sync.Mutex
+	sshTerm       string
 
 	// The latest statuses, for what opens after they arrive. Only
 	// update sets them.
@@ -338,6 +350,21 @@ func (a *App) init(ctx context.Context) {
 
 	gutil.Connect(a.app, a.app.ConnectStartup, func(gio.Application) {
 		a.app.Hold()
+		a.ensureSFTPManager()
+	})
+
+	gutil.Connect(a.app, a.app.ConnectShutdown, func(gio.Application) {
+		if a.termWin != nil {
+			tw := a.termWin
+			a.termWin = nil
+			tw.closeAllSessions()
+			tw.Window.Destroy()
+			tw.Widget().Unref()
+		}
+		a.closeAllSFTPClients()
+		if a.sftpMgr != nil {
+			a.sftpMgr.UnmountAll()
+		}
 	})
 
 	gutil.Connect(a.app, a.app.ConnectActivate, func(gio.Application) {
